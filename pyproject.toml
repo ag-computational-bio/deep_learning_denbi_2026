@@ -1,0 +1,68 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deep-learning-denbi-2026"
+version = "0.1.0"
+description = "de.NBI Deep Learning Workshop: classification and regression of antimicrobial peptides"
+readme = "README.md"
+requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["bioinformatics", "deep-learning", "classification", "regression", "preprocessing"]
+authors = [
+        {name = "Sonja Diedrich", email = "sonja.diedrich@computational.bio.uni-giessen.de"},
+        {name = "Dominik March", email = "dominik.march@uni-giessen.de"},
+        {name = "Julian M. Hahnfeld", email="julian.hahnfeld@computational.bio.uni-giessen.de"},
+        #{name = "Lukas Beierle", email=""}
+]
+maintainers = [
+        {name = "Sonja Diedrich", email = "sonja.diedrich@computational.bio.uni-giessen.de"},
+        {name = "Dominik March", email = "dominik.march@uni-giessen.de"},
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Bioinformatics",
+]
+dependencies = [
+    "keras==3.15.1",
+    "matplotlib==3.11.2",
+    "numpy==2.5.5",
+    "pandas==3.1.1",
+    "scikit-learn==1.9.1",
+    "scoring-matrices==0.3.5",
+    "tensorflow==2.22.0rc1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.17.5",
+]
+
+[project.urls]
+#Homepage = ""
+Repository = "https://github.com/ag-computational-bio/deep_learning_denbi_2026.git"
+Issues = "https://github.com/ag-computational-bio/deep_learning_denbi_2026.git/issues"
+
+[project.scripts]
+dl_workshop = "main:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+py-modules = [
+    "main",
+    "preprocessing",
+    "classification",
+    "regression",
+    "models_classification",
+    "models_regression",
+    "evaluate",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
