@@ -15,7 +15,7 @@ authors = [
         {name = "Sonja Diedrich", email = "sonja.diedrich@computational.bio.uni-giessen.de"},
         {name = "Dominik March", email = "dominik.march@uni-giessen.de"},
         {name = "Julian M. Hahnfeld", email="julian.hahnfeld@computational.bio.uni-giessen.de"},
-        #{name = "Lukas Beierle", email=""}
+        {name = "Lukas Beierle", email="lukas.beierle@computational.bio.uni-giessen.de"}
 ]
 maintainers = [
         {name = "Sonja Diedrich", email = "sonja.diedrich@computational.bio.uni-giessen.de"},
