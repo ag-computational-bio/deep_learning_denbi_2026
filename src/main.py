@@ -1,10 +1,12 @@
+#!/usr/bin/env python3
+
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import keras
 
 import classification
-# import regression
+import regression
 
 DATA_DIR = Path("data")
 PLOT_DIR = Path("plots")
@@ -29,6 +31,7 @@ class Config:
     inactive_min: float = 100.0
     mic_bins: list = field(default_factory=lambda: [0.0, 10.0, 32.0, 50.0, 100.0, 200.0])
     regression_max: float = 200.0
+    regression_bacterium: str = "E. coli"
 
     val_size: float = 0.2
     test_size: float = 0.1
@@ -47,7 +50,7 @@ def main(cfg=None, verbose=0):
     keras.utils.set_random_seed(cfg.seed)
 
     classification.run(cfg, verbose=verbose)
-    # regression.run(cfg, verbose=verbose)
+    regression.run(cfg, verbose=verbose)
 
     print(f"\nPlots: {cfg.plot_dir}")
 

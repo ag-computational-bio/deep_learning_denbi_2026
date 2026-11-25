@@ -11,7 +11,7 @@ MIN_LEN = 5
 
 def preprocess(cfg, task):
     amps = load_table(
-        cfg.data_dir / cfg.amp_file, ["sequence", "value"] + cfg.descriptors, cfg.seq_len
+        cfg.data_dir / cfg.amp_file, ["sequence", "value", "bacterium"] + cfg.descriptors, cfg.seq_len
     )
 
     if task == "binary":
@@ -26,10 +26,10 @@ def preprocess(cfg, task):
         df = build_multiclass_dataset(amps, cfg.descriptors, cfg.mic_bins)
         label_col = "label"
     elif task == "regression":
-        df = build_regression_dataset(amps, cfg.descriptors, cfg.regression_max)
+        df = build_regression_dataset(amps, cfg.regression_max, cfg.regression_bacterium)
         label_col = "log_value"
     else:
-        raise ValueError(f"Unbekannter task: {task}")
+        raise ValueError(f"Unknown task: {task}")
 
     print(f"\n{task} dataset: {len(df)} sequences")
     if label_col == "label":
@@ -76,14 +76,17 @@ def build_multiclass_dataset(amps, descriptors, bins):
     df = aggregate_by_sequence(amps, descriptors, bins[0], bins[-1])
     df["label"] = pd.cut(
         df["value"], bins=bins, labels=False, include_lowest=True
-    ).astype("int64")
+    )
+    df = df.dropna(subset=["label"]).copy()
+    df["label"] = df["label"].astype("int64")
+
     return df[["sequence", "label", "value"] + descriptors]
 
 
-def build_regression_dataset(amps, descriptors, value_max):
-    df = aggregate_by_sequence(amps, descriptors, 0.0, value_max)
+def build_regression_dataset(amps, value_max: float, regression_bacterium: str):
+    df = amps[(amps["value"] > 0.0) & (amps["value"] <= value_max) & (amps["bacterium"] == regression_bacterium)].copy()
     df["log_value"] = np.log10(df["value"])
-    return df[["sequence", "log_value", "value"] + descriptors]
+    return df[["sequence", "log_value"]]
 
 
 def aggregate_by_sequence(amps, descriptors, value_min, value_max):

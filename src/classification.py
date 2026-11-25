@@ -27,11 +27,14 @@ def slug(name):
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
 
 
-def train(model, loss, train_set, val_set, cfg, verbose=0):
+def train(model, loss, train_set, val_set, cfg, metrics=None, verbose=0):
+    if metrics is None:
+        metrics = ["accuracy"]
+
     model.compile(
         loss=loss,
         optimizer=keras.optimizers.Adam(cfg.learning_rate),
-        metrics=["accuracy"],
+        metrics=metrics,
     )
     history = model.fit(
         x=train_set["x"],
