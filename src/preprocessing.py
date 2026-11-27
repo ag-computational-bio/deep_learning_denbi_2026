@@ -1,187 +1,168 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-from scoring_matrices import ScoringMatrix
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GroupShuffleSplit
 from sklearn.preprocessing import MinMaxScaler
 
-ONE_HOT_ALPHABET = "ACDEFGHIKLMNPQRSTVWYX"
-PAD_CHARACTER = "X"
-MIN_LEN = 5
 
-
-def preprocess(cfg, task):
-    amps = load_table(
-        cfg.data_dir / cfg.amp_file, ["sequence", "value", "bacterium"] + cfg.descriptors, cfg.seq_len
-    )
-
+def preprocess(cfg, task="binary"):
     if task == "binary":
-        nonamps = load_table(
-            cfg.data_dir / cfg.nonamp_file, ["sequence"] + cfg.descriptors, cfg.seq_len
-        )
-        df = build_binary_dataset(
-            amps, nonamps, cfg.descriptors, cfg.active_max, cfg.inactive_min
-        )
-        label_col = "label"
-    elif task == "multiclass":
-        df = build_multiclass_dataset(amps, cfg.descriptors, cfg.mic_bins)
-        label_col = "label"
+        df, label_col = build_binary(cfg), "label"
     elif task == "regression":
-        df = build_regression_dataset(amps, cfg.regression_max, cfg.regression_bacterium)
-        label_col = "log_value"
+        df, label_col = build_regression(cfg), "log_value"
     else:
         raise ValueError(f"Unknown task: {task}")
 
-    print(f"\n{task} dataset: {len(df)} sequences")
+    # ToDo: Was ist mit Multiclass?
+
+    train, val, test = split_grouped(df, label_col, cfg)
+    train, val, test = scale_descriptors(train, val, test)
+    train, val, test = encode_sequences(train, val, test, cfg)
+    balance(train, val, test, label_col)
+    return train, val, test
+
+
+def build_binary(cfg) -> pd.DataFrame:
+    amp, non = load_df(cfg.data_dir / cfg.amp_file, cfg.data_dir / cfg.nonamp_file)
+    amp, non = add_labels(amp, non)
+    amp, non = resolve_conflicts(amp, non)
+    df = pd.concat([amp, non], ignore_index=True)
+    df = drop_constant_columns(df)
+    return select_scope(df)
+
+
+def build_regression(cfg) -> pd.DataFrame:
+    amp, _ = load_df(cfg.data_dir / cfg.amp_file, cfg.data_dir / cfg.nonamp_file)
+    amp = amp[
+        (amp["value"] > 0.0)
+        & (amp["value"] <= cfg.regression_max)
+        & (amp["bacterium"] == cfg.regression_bacterium)
+        ].copy()
+    amp["log_value"] = np.log10(amp["value"])
+    amp = drop_constant_columns(amp)
+    return amp.drop(columns=["bacterium", "value", "unit"], errors="ignore")
+
+
+# 1. Load the df
+def load_df(amp_file: Path, non_file: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    amp = pd.read_csv(amp_file, sep="\t")
+    non = pd.read_csv(non_file, sep="\t")
+    return amp, non
+
+
+# 2. Create the Label
+def add_labels(amp: pd.DataFrame, non: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    amp["label"] = 1
+    non["label"] = 0
+    return amp, non
+
+
+# 3. Resolve conflicts
+def resolve_conflicts(amp: pd.DataFrame, non: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    conflicts = set(amp["sequence"]) & set(non["sequence"])
+    print(f"{len(conflicts)} sequences in both files -- dropped from both")
+    amp = amp[~amp["sequence"].isin(conflicts)]
+    non = non[~non["sequence"].isin(conflicts)]
+    return amp, non
+
+
+# 4. Handle constant columns
+def drop_constant_columns(df: pd.DataFrame) -> pd.DataFrame:
+    return df.loc[:, df.nunique(dropna=True) > 1]
+
+
+# 5. Select Scope - Classification
+def select_scope(df: pd.DataFrame) -> pd.DataFrame:
+    return df.drop(columns=["bacterium", "value", "log_value"], errors="ignore")
+
+
+# 6. Split -- grouped by sequence, train/val/test
+def split_grouped(df: pd.DataFrame, label_col: str, cfg):
+    gss = GroupShuffleSplit(n_splits=1, test_size=cfg.test_size, random_state=cfg.seed)
+    rest_idx, test_idx = next(gss.split(df, df[label_col], groups=df["sequence"]))
+    rest, test = df.iloc[rest_idx].copy(), df.iloc[test_idx].copy()
+
+    inner = cfg.val_size / (1.0 - cfg.test_size)
+    gss = GroupShuffleSplit(n_splits=1, test_size=inner, random_state=cfg.seed)
+    train_idx, val_idx = next(gss.split(rest, rest[label_col], groups=rest["sequence"]))
+    return rest.iloc[train_idx].copy(), rest.iloc[val_idx].copy(), test
+
+
+# 7. Scale
+def scale_descriptors(train: pd.DataFrame, val: pd.DataFrame, test: pd.DataFrame):
+    descriptors = [c for c in train.columns if c not in ["sequence", "label", "log_value"]]
+    scaler = MinMaxScaler().fit(train[descriptors])
+    train[descriptors] = scaler.transform(train[descriptors])
+    test[descriptors] = scaler.transform(test[descriptors])
+    val[descriptors] = scaler.transform(val[descriptors])
+
+    return train, val, test
+
+
+# 8. Encode sequences
+def encode_sequences(train: pd.DataFrame, val: pd.DataFrame, test: pd.DataFrame, cfg):
+    cfg.seq_len = int(np.percentile(train["sequence"].str.len(), 95))
+    return tuple(attach_codes(df, cfg.seq_len) for df in (train, val, test))
+
+
+def attach_codes(df: pd.DataFrame, max_len: int) -> pd.DataFrame:
+    index = {aa: i + 1 for i, aa in enumerate("ACDEFGHIKLMNPQRSTVWY")}
+    codes = np.zeros((len(df), max_len), dtype=np.int8)
+    for row, seq in enumerate(df["sequence"]):
+        for pos, aa in enumerate(seq[:max_len]):
+            codes[row, pos] = index.get(aa, 0)
+    names = [f"pos_{i}" for i in range(max_len)]
+    return pd.concat([df.reset_index(drop=True), pd.DataFrame(codes, columns=names)], axis=1)
+
+
+# 9. Balancing
+def balance(train: pd.DataFrame, val: pd.DataFrame, test: pd.DataFrame, label_col: str) -> None:
+    print(f"train {len(train)} | val {len(val)} | test {len(test)}")
     if label_col == "label":
-        print(df["label"].value_counts().sort_index().to_string())
-
-    train_df, val_df, test_df = split_data(
-        df, label_col, cfg.val_size, cfg.test_size, cfg.seed,
-        stratify=(task != "regression"),
-    )
-    check_split(train_df, val_df, test_df)
-    return train_df, val_df, test_df
+        print(f"train: {train[label_col].mean():.1%} positive")
+    check_split(train, val, test)
 
 
-def load_table(path, columns, max_len, min_len=MIN_LEN):
-    df = pd.read_csv(path, sep="\t", usecols=columns)
-    df["sequence"] = clean_sequences(df["sequence"])
-    lengths = df["sequence"].str.len()
-    df = df[(lengths >= min_len) & (lengths <= max_len)]
-    return df.reset_index(drop=True)
-
-
-def clean_sequences(sequences, alphabet=ONE_HOT_ALPHABET):
-    return sequences.str.strip().str.upper().str.replace(
-        f"[^{alphabet}]", PAD_CHARACTER, regex=True
-    )
-
-
-def build_binary_dataset(amps, nonamps, descriptors, active_max, inactive_min):
-    active = amps[(amps["value"] > 0.0) & (amps["value"] <= active_max)].assign(label=1)
-    inactive = amps[amps["value"] >= inactive_min].assign(label=0)
-    columns = ["sequence", "label"] + descriptors
-
-    df = pd.concat(
-        [active[columns], inactive[columns], nonamps.assign(label=0)[columns]],
-        ignore_index=True,
-    )
-    df = df.drop_duplicates(subset=["sequence", "label"])
-    df = df[df.groupby("sequence")["label"].transform("nunique") == 1]
-    df = df.drop_duplicates(subset=["sequence"])
-    return df.reset_index(drop=True)
-
-
-def build_multiclass_dataset(amps, descriptors, bins):
-    df = aggregate_by_sequence(amps, descriptors, bins[0], bins[-1])
-    df["label"] = pd.cut(
-        df["value"], bins=bins, labels=False, include_lowest=True
-    )
-    df = df.dropna(subset=["label"]).copy()
-    df["label"] = df["label"].astype("int64")
-
-    return df[["sequence", "label", "value"] + descriptors]
-
-
-def build_regression_dataset(amps, value_max: float, regression_bacterium: str):
-    df = amps[(amps["value"] > 0.0) & (amps["value"] <= value_max) & (amps["bacterium"] == regression_bacterium)].copy()
-    df["log_value"] = np.log10(df["value"])
-    return df[["sequence", "log_value"]]
-
-
-def aggregate_by_sequence(amps, descriptors, value_min, value_max):
-    df = amps[(amps["value"] > value_min) & (amps["value"] <= value_max)].copy()
-    df["log_value"] = np.log10(df["value"])
-    df = (
-        df.groupby("sequence")
-        .agg({"log_value": "mean", **{d: "first" for d in descriptors}})
-        .reset_index()
-    )
-    df["value"] = 10.0 ** df["log_value"]
-    return df.drop(columns="log_value")
-
-
-def split_data(df, label_col, val_size, test_size, seed, stratify=True):
-    rest, test = train_test_split(
-        df,
-        test_size=test_size,
-        stratify=df[label_col] if stratify else None,
-        random_state=seed,
-    )
-    train, val = train_test_split(
-        rest,
-        test_size=val_size / (1.0 - test_size),
-        stratify=rest[label_col] if stratify else None,
-        random_state=seed,
-    )
-    return (
-        train.reset_index(drop=True),
-        val.reset_index(drop=True),
-        test.reset_index(drop=True),
-    )
-
-
-def check_split(train_df, val_df, test_df, seq_col="sequence"):
-    sets = {
-        "train/val": (set(train_df[seq_col]), set(val_df[seq_col])),
-        "train/test": (set(train_df[seq_col]), set(test_df[seq_col])),
-        "val/test": (set(val_df[seq_col]), set(test_df[seq_col])),
-    }
-    for name, (a, b) in sets.items():
-        shared = len(a & b)
+def check_split(train: pd.DataFrame, val: pd.DataFrame, test: pd.DataFrame) -> None:
+    pairs = {"train/val": (train, val), "train/test": (train, test), "val/test": (val, test)}
+    for name, (a, b) in pairs.items():
+        shared = len(set(a["sequence"]) & set(b["sequence"]))
         if shared:
-            print(f"WARNUNG: {shared} identische Sequenzen in {name}")
+            print(f"WARNING: {shared} identical sequences in {name}")
 
 
+# Select features
 def descriptor_features(train_df, val_df, test_df, descriptors, label_col="label"):
-    scaler = MinMaxScaler().fit(train_df[descriptors])
+    return tuple(
+        {"x": df[descriptors].to_numpy("float32"), "y": df[label_col].to_numpy()} for df in (train_df, val_df, test_df))
+
+
+def sequence_features(train_df, val_df, test_df, seq_len, encoding, label_col="label"):
+    lookup = one_hot_lookup() if encoding == "one_hot" else blosum_lookup()
+    positions = [c for c in train_df.columns if c.startswith("pos_")]
     return tuple(
         {
-            "x": scaler.transform(df[descriptors]).astype("float32"),
+            "x": lookup[df[positions].to_numpy()].astype("float32"),
             "y": df[label_col].to_numpy(),
         }
         for df in (train_df, val_df, test_df)
     )
 
 
-def encode_one_hot(sequences, seq_len, alphabet=ONE_HOT_ALPHABET):
-    index = {aa: i for i, aa in enumerate(alphabet)}
-    matrix = np.zeros((len(sequences), seq_len, len(alphabet)), dtype="float32")
-    matrix[:, :, index[PAD_CHARACTER]] = 1.0
-    for i, sequence in enumerate(sequences):
-        for j, aa in enumerate(sequence[:seq_len]):
-            matrix[i, j, index[PAD_CHARACTER]] = 0.0
-            matrix[i, j, index[aa]] = 1.0
-    return matrix
+# ToDo Select needed
+
+def one_hot_lookup() -> np.ndarray:
+    table = np.eye(len("ACDEFGHIKLMNPQRSTVWY") + 1, dtype="float32")
+    table[0] = 0.0
+    return table
 
 
-def encode_blosum(sequences, seq_len, scoring_matrix="BLOSUM62", scale=10.0):
-    smatrix = ScoringMatrix.from_name(scoring_matrix)
-    alphabet = smatrix.alphabet
-    vectors = {aa: np.asarray(smatrix[aa], dtype="float32") / scale for aa in alphabet}
-    pad = vectors.get(PAD_CHARACTER, np.zeros(len(alphabet), dtype="float32"))
-    matrix = np.zeros((len(sequences), seq_len, len(alphabet)), dtype="float32")
-    matrix[:, :] = pad
-    for i, sequence in enumerate(sequences):
-        for j, aa in enumerate(sequence[:seq_len]):
-            matrix[i, j, :] = vectors.get(aa, pad)
-    return matrix
+def blosum_lookup(name="BLOSUM62", scale=10.0) -> np.ndarray:
+    from scoring_matrices import ScoringMatrix
 
-
-ENCODERS = {
-    "one_hot": encode_one_hot,
-    "blosum": encode_blosum,
-}
-
-
-def sequence_features(
-    train_df, val_df, test_df, seq_len, encoding, label_col="label", seq_col="sequence"
-):
-    encoder = ENCODERS[encoding]
-    return tuple(
-        {
-            "x": encoder(df[seq_col].to_numpy(), seq_len),
-            "y": df[label_col].to_numpy(),
-        }
-        for df in (train_df, val_df, test_df)
-    )
+    matrix = ScoringMatrix.from_name(name)
+    table = np.zeros((len("ACDEFGHIKLMNPQRSTVWY") + 1, len(matrix.alphabet)), dtype="float32")
+    for i, aa in enumerate("ACDEFGHIKLMNPQRSTVWY"):
+        table[i + 1] = np.asarray(matrix[aa], dtype="float32") / scale
+    return table
