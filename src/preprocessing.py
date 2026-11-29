@@ -9,12 +9,12 @@ from sklearn.preprocessing import MinMaxScaler
 def preprocess(cfg, task="binary"):
     if task == "binary":
         df, label_col = build_binary(cfg), "label"
+    elif task == "multiclass":
+        df, label_col = build_multiclass(cfg), "label"
     elif task == "regression":
         df, label_col = build_regression(cfg), "log_value"
     else:
         raise ValueError(f"Unknown task: {task}")
-
-    # ToDo: Was ist mit Multiclass?
 
     train, val, test = split_grouped(df, label_col, cfg)
     train, val, test = scale_descriptors(train, val, test)
@@ -25,11 +25,25 @@ def preprocess(cfg, task="binary"):
 
 def build_binary(cfg) -> pd.DataFrame:
     amp, non = load_df(cfg.data_dir / cfg.amp_file, cfg.data_dir / cfg.nonamp_file)
+    amp = amp[(amp["value"] > 0.0) & (amp["value"] <= cfg.active_max)]  # load only active AMPs with 0 < MIC <= 35
+    non = non.filter(cond=~non["sequence"].isin(amp["sequence"]))  # drop UniProt peptides which are present in the GRAMPA database
     amp, non = add_labels(amp, non)
     amp, non = resolve_conflicts(amp, non)
     df = pd.concat([amp, non], ignore_index=True)
     df = drop_constant_columns(df)
     return select_scope(df)
+
+
+def build_multiclass(cfg):
+    amp, _ = load_df(cfg.data_dir / cfg.amp_file, cfg.data_dir / cfg.nonamp_file)
+    # df = pd.concat([amp[bin] for bin in [amp["value"].between(cfg.mic_bins[i], cfg.mic_bins[i+1], inclusive="left") for i in range(len(cfg.mic_bins) - 1)]], ignore_index=True)
+    amp["label"] = pd.cut(
+        amp["value"], bins=cfg.mic_bins, labels=False, include_lowest=True, right=False, precision=0
+    )
+    amp = amp.dropna(subset=["label"])
+    amp["value"] = amp["value"].astype(int)
+    amp = drop_constant_columns(amp)
+    return amp[["sequence", "label"] + cfg.descriptors]
 
 
 def build_regression(cfg) -> pd.DataFrame:
