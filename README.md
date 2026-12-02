@@ -9,7 +9,6 @@
   <a href="https://opensource.org/licenses/MIT">
     <img src="https://img.shields.io/badge/License-MIT-darkred" alt="Code License: MIT">
   </a>
-  </a>
   <a href="https://creativecommons.org">
     <img src="https://img.shields.io/badge/License-CC_BY--NC_4.0-blue" alt="Slides License: CC BY 4.0">
   </a>
