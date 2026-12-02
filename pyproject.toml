@@ -32,15 +32,15 @@ dependencies = [
     "keras==3.15.1",
     "matplotlib==3.11.2",
     "numpy==2.5.5",
-    "pandas==3.1.1",
+    "pandas==3.1.2",
     "scikit-learn==1.9.1",
     "scoring-matrices==0.3.5",
-    "tensorflow==2.22.0rc1",
+    "tensorflow==2.22.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "ruff>=0.17.5",
+    "ruff>=0.17.6",
 ]
 
 [project.urls]
