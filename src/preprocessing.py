@@ -36,7 +36,6 @@ def build_binary(cfg) -> pd.DataFrame:
 
 def build_multiclass(cfg):
     amp, _ = load_df(cfg.data_dir / cfg.amp_file, cfg.data_dir / cfg.nonamp_file)
-    # df = pd.concat([amp[bin] for bin in [amp["value"].between(cfg.mic_bins[i], cfg.mic_bins[i+1], inclusive="left") for i in range(len(cfg.mic_bins) - 1)]], ignore_index=True)
     amp["label"] = pd.cut(
         amp["value"], bins=cfg.mic_bins, labels=False, include_lowest=True, right=False, precision=0
     )
@@ -163,8 +162,6 @@ def sequence_features(train_df, val_df, test_df, seq_len, encoding, label_col="l
         for df in (train_df, val_df, test_df)
     )
 
-
-# ToDo Select needed
 
 def one_hot_lookup() -> np.ndarray:
     table = np.eye(len("ACDEFGHIKLMNPQRSTVWY") + 1, dtype="float32")
