@@ -114,4 +114,4 @@ For problems with the code, please open an issue in this repository.
 ## License
  
 * **Code:** Licensed under the [MIT License](LICENSE).
-* **Slides & Presentation Materials:** Licensed under [Creative Commons Attribution 4.0 International (CC BY 4.0)](slides/LICENSE).
+* **Slides & Presentation Materials:** Licensed under [Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](slides/LICENSE).
